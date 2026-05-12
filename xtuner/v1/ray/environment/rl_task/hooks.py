@@ -22,7 +22,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import gzip
 import json
+import os
+import tarfile
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -421,6 +425,118 @@ class ParseJudgerStdout(Hook):
 
     async def __call__(self, client: Any, ctx: dict[str, Any]) -> None:
         ctx["judger_result"] = _parse_stage_stdout(self.judger_name, ctx["result"])
+
+
+# ─────────────────────────────────────────────────────────────────
+# Artifact persistence (opt-in via XTUNER_DUMP_DIR env var)
+# ─────────────────────────────────────────────────────────────────
+
+
+class PersistPulledHook(Hook):
+    """Post-hook: persist ``ctx["pulled"]`` to local disk.
+
+    Pairs with :class:`sandbox.DownloadHook` / :class:`ReadFileHook` which
+    populate ``ctx["pulled"]``; this hook walks those entries and writes them
+    to ``<root>/<task_id>/<subdir>/<basename>`` (files) or extracts them
+    (directory entries, per ``ctx["pulled_kinds"]``).
+
+    Root directory resolution (first non-empty wins):
+      1. explicit ``root=`` constructor arg
+      2. ``ctx["runtime"]["dump_dir"]``
+      3. ``XTUNER_DUMP_DIR`` environment variable
+
+    When none resolve, the hook is a no-op — safe to leave in the default
+    pipeline.  Does **not** clear ``ctx["pulled"]`` so downstream consumers
+    (e.g. ``_mark_completed`` reading ``infer.pulled["message"]``) still see
+    the data.  The stage's :class:`StageResult.pulled` is refreshed after
+    all post-hooks run, so dumping here is always safe.
+
+    Init args:
+        subdir (str): Sub-path under ``<root>/<task_id>/`` — separates
+            per-stage dumps (``"infer"``, ``"validate"``, ...).
+        keys (list[str] | None): If set, only persist these keys from
+            ``ctx["pulled"]`` — useful when multiple stages share the dict
+            and you want stage-scoped dumps.  ``None`` means "persist all".
+        root (str | Path | None): Override the root dir (skips env / ctx
+            lookup).  Mostly for tests.
+    """
+
+    name = "persist_pulled"
+
+    def __init__(
+        self,
+        *,
+        subdir: str,
+        keys: list[str] | None = None,
+        root: str | Path | None = None,
+    ) -> None:
+        self.subdir = subdir
+        self.keys = list(keys) if keys is not None else None
+        self._root_override = Path(root) if root is not None else None
+
+    async def __call__(self, client: Any, ctx: dict[str, Any]) -> None:
+        root = self._resolve_root(ctx)
+        if root is None:
+            return
+
+        pulled: dict[str, Any] = ctx.get("pulled") or {}
+        kinds: dict[str, str] = ctx.get("pulled_kinds") or {}
+        if not pulled:
+            return
+
+        tid = ctx["data"].id
+        out = root / tid / self.subdir
+        out.mkdir(parents=True, exist_ok=True)
+
+        selected = self.keys if self.keys is not None else list(pulled.keys())
+        for remote_path in selected:
+            if remote_path not in pulled:
+                continue
+            blob = pulled[remote_path]
+            kind = kinds.get(remote_path, "file")
+            name = Path(remote_path).name or remote_path.replace("/", "_")
+            dest = out / name
+            if kind == "dir":
+                await asyncio.to_thread(_extract_tar_dir, blob, dest, remote_path, tid)
+            else:
+                payload = blob if isinstance(blob, (bytes, bytearray)) else str(blob).encode("utf-8")
+                dest.write_bytes(payload)
+                get_logger().info(f"[{tid}] dumped file {remote_path} -> {dest}")
+
+    def _resolve_root(self, ctx: dict[str, Any]) -> Path | None:
+        if self._root_override is not None:
+            return self._root_override
+        runtime_root = (ctx.get("runtime") or {}).get("dump_dir")
+        if runtime_root:
+            return Path(runtime_root)
+        env_root = os.environ.get("XTUNER_DUMP_DIR")
+        if env_root:
+            return Path(env_root)
+        return None
+
+
+def _extract_tar_dir(blob: bytes, dest: Path, remote_path: str, tid: str) -> None:
+    """Extract a gzipped tar (falling back to plain tar) into ``dest``.
+
+    Last-resort: if both decode paths fail, save the raw bytes to
+    ``<dest>.tar.gz`` so the artifact is not lost.
+    """
+    dest.mkdir(parents=True, exist_ok=True)
+    try:
+        with tarfile.open(fileobj=BytesIO(gzip.decompress(blob))) as tf:
+            tf.extractall(dest)
+    except Exception:
+        try:
+            with tarfile.open(fileobj=BytesIO(blob)) as tf:
+                tf.extractall(dest)
+        except Exception as exc:
+            raw = dest.with_suffix(".tar.gz")
+            raw.write_bytes(blob)
+            get_logger().warning(
+                f"[{tid}] could not extract {remote_path}, saved raw to {raw}: {exc}"
+            )
+            return
+    get_logger().info(f"[{tid}] dumped dir {remote_path} -> {dest}")
 
 
 # ─────────────────────────────────────────────────────────────────

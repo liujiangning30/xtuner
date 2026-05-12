@@ -3,14 +3,13 @@
 import os
 
 workspace = os.environ.get("TASK_WORKSPACE", "/workspace")
-skills_root = f"{workspace}/skills"
 
 model = dict(
     type="lagent.llms.model.AsyncAPIClient",
     model=dict(
         model=os.environ.get(
             "RL_LLM_MODEL",
-            "sft_interns2_pre_base03_20260415a_lr2e5_128gpu",
+            "interns2-35ba3-base05-20260424a-rl-data260426rc1-56k-badword-mtp4_agenticrl_science_mtp4_0504a_30step_k3_retry3",
         ),
         base_url=os.environ.get(
             "RL_LLM_BASE_URL",
@@ -46,7 +45,7 @@ CONSOLIDATION_PROMPT = (
 )
 
 policy_agent = dict(
-    type="lagent.agents.internclaw_agent.AsyncPolicyAgent",
+    type="lagent.agents.agent.AsyncAgent",
     llm=model,
     aggregator=dict(
         type="lagent.agents.aggregator.context.InternClawContextBuilder",
@@ -60,7 +59,7 @@ env_agent = dict(
     actions=base_actions + [save_memory_action],
     skills=dict(
         type="lagent.skills.skills.SkillsLoader",
-        workspace=skills_root,
+        workspace=workspace,
     ),
     long_term_memory=dict(
         type="lagent.memory.openclaw_provider.OpenClawMemoryProvider",
@@ -79,7 +78,7 @@ compact_agent = dict(
 consolidate_agent = dict(
     type="lagent.agents.internclaw_agent.InternClawAgent",
     policy_agent=dict(
-        type="lagent.agents.internclaw_agent.AsyncPolicyAgent",
+        type="lagent.agents.agent.AsyncAgent",
         name="consolidate_policy",
         llm=model,
         template=CONSOLIDATION_PROMPT,

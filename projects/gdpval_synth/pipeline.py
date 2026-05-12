@@ -16,12 +16,14 @@ from typing import Any
 
 from xtuner.v1.ray.environment.rl_task.hooks import (
     BenchEnv,
+    DumpDaemonLogOnFailure,
     InstallLagent,
     ParseJudgerStdout,
+    PersistPulledHook,
     PickAgent,
     RunAgentInstallDeps,
+    UploadAgentConfigSource,
     UploadChosenAgent,
-    WriteAgentConfig,
 )
 from xtuner.v1.ray.environment.rl_task.judgers import Judger
 from xtuner.v1.ray.environment.rl_task.runner import Runner
@@ -50,7 +52,7 @@ AGENT_TEMPLATES = HERE / "agents"
 PATHS = SimpleNamespace(
     wrappers_bench="/tmp/wrappers/gdpval_synth",
     wrappers_lagent="/tmp/wrappers/lagent",
-    agent_config="/tmp/agent_config.json",
+    agent_config="/tmp/agent_config.py",
     trajectory="/tmp/trajectory.json",
     message="/tmp/message.json",
     verifier="/tmp/verifier",
@@ -313,7 +315,13 @@ def _combined_judger(ws: str) -> Judger:
                 "JUDGE_MODEL_NAME": os.environ["JUDGE_MODEL_NAME"],
             },
             timeout=1800,
-            post=[ParseJudgerStdout("combined_judger")],
+            post=[
+                ParseJudgerStdout("combined_judger"),
+                # Capture post-validate workspace (python_test/, rubric.json, ...)
+                # and persist to <XTUNER_DUMP_DIR>/<tid>/validate/ when set.
+                DownloadHook([ws]),
+                PersistPulledHook(subdir="validate", keys=[ws]),
+            ],
         ),
     )
 
@@ -357,8 +365,8 @@ def gdpval_synth_pipeline(
             UploadChosenAgent(target_dir=f"{ws}/agent/"),
             # 6. Ensure workspace dir exists.
             ExecHook(f"mkdir -p {ws}"),
-            # 7. Exec chosen agent's config.py on host -> upload JSON.
-            WriteAgentConfig(dst=PATHS.agent_config),
+            # 7. Upload chosen agent's config.py — daemon execs it in-sandbox.
+            UploadAgentConfigSource(dst=PATHS.agent_config),
             # 8. Run install-deps.sh if the chosen agent template has one.
             RunAgentInstallDeps(workspace=ws),
         ],
@@ -371,6 +379,10 @@ def gdpval_synth_pipeline(
         post=[
             DownloadHook([ws, "/tmp/agent_response.txt"]),
             ReadFileHook("/tmp/message.json", "message"),
+            DumpDaemonLogOnFailure(),
+            # Mirror ws + agent_response.txt to <XTUNER_DUMP_DIR>/<tid>/infer/
+            # (no-op when env var unset).
+            PersistPulledHook(subdir="infer", keys=[ws, "/tmp/agent_response.txt"]),
         ],
     )
 
