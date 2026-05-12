@@ -40,7 +40,8 @@ def check_dead_actors():
 
 DEFAULT_GATEWAY = "http://env-gateway.ailab.ailab.ai"
 # DEFAULT_LAGENT_SRC = "/mnt/shared-storage-user/llmit/user/wangziyi/projs/lagent"
-DEFAULT_LAGENT_SRC = "/mnt/shared-storage-user/llmit/user/liukuikun/workspace/lagent"
+# DEFAULT_LAGENT_SRC = "/mnt/shared-storage-user/llmit/user/liukuikun/workspace/lagent"
+DEFAULT_LAGENT_SRC = "/mnt/shared-storage-user/llmit/user/liujiangning/projects/lagent"
 
 
 def _import_from_path(path: str):

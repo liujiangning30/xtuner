@@ -85,12 +85,14 @@ class TB2EvalBench:
         """
         toml = _load_task_toml(task_dir / "task.toml")
         tags = list((toml.get("metadata") or {}).get("tags") or toml.get("tags") or [])
+        docker_image = (toml.get("environment") or {}).get("docker_image")
         return TaskData(
             id=toml.get("id") or task_dir.name,
             data_source=self.name,
             ability=toml.get("domain") or (tags[1] if len(tags) > 1 else None),
             tags=tags,
             instruction="instruction.md",
+            docker_image=docker_image,
         )
 
     def _is_skipped(self, dir_name: str) -> bool:

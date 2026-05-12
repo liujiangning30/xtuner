@@ -84,11 +84,15 @@ class Runner:
         llm_model: str | None = None,
         llm_base_url: str | None = None,
         llm_api_key: str | None = None,
+        sandbox_image: str | None = None,
     ) -> dict[str, Any]:
         """Run one rollout end-to-end.
 
         Returns an RLDataFlowItem-shaped dict.
         """
+        # Per-task image override: prefer explicit arg > data.docker_image > spec default.
+        effective_image = sandbox_image or getattr(data, "docker_image", None) or self.infer.sandbox.image
+
         ctx: dict[str, Any] = {
             "task_root": task_root,
             "data": data,
@@ -340,7 +344,7 @@ _HEALTH_MAX_WAIT_SEC = 600
 _HEALTH_POLL_INTERVAL_SEC = 2
 
 
-async def _acquire_ready_sandbox(provider: Any, spec: Any) -> tuple[Any, str]:
+async def _acquire_ready_sandbox(provider: Any, spec: Any, *, image_override: str | None = None) -> tuple[Any, str]:
     """Create a sandbox + wait for /health to respond before returning.
 
     Retries on create-fail or /health-never-becomes-ok (up to
@@ -351,16 +355,19 @@ async def _acquire_ready_sandbox(provider: Any, spec: Any) -> tuple[Any, str]:
         provider (Any): Async sandbox provider exposing ``create`` /
             ``delete``.
         spec (Any): Sandbox spec with ``image`` and ``ttl_seconds``.
+        image_override (str | None): If set, use this image instead of
+            ``spec.image``.
 
     Returns:
         tuple[Any, str]: Client and env_id of a healthy sandbox.
     """
 
+    image_tag = image_override or spec.image
     last_err: Exception | None = None
     for attempt in range(1, _ACQUIRE_MAX_ATTEMPTS + 1):
         try:
             client, env_id = await provider.create(
-                image_tag=spec.image,
+                image_tag=image_tag,
                 ttl_seconds=spec.ttl_seconds,
             )
         except Exception as exc:
@@ -525,8 +532,9 @@ async def _dump_skipped_diagnostic(
 
 
 DEFAULT_GATEWAY = "http://env-gateway.ailab.ailab.ai"
-DEFAULT_LAGENT_SRC = "/mnt/shared-storage-user/llmit/user/liukuikun/workspace/lagent"
+# DEFAULT_LAGENT_SRC = "/mnt/shared-storage-user/llmit/user/liukuikun/workspace/lagent"
 # DEFAULT_LAGENT_SRC = "/mnt/shared-storage-user/llmit/user/wangziyi/projs/lagent"
+DEFAULT_LAGENT_SRC = "/mnt/shared-storage-user/llmit/user/liujiangning/projects/lagent"
 
 
 def _load_dataset_from_config(config_path: Path) -> Any:
