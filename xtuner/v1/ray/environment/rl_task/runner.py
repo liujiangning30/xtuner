@@ -240,7 +240,8 @@ class Runner:
         finally:
             if env_id is not None:
                 try:
-                    await provider.delete(env_id)
+                    # await provider.delete(env_id)
+                    pass
                 except Exception as exc:
                     get_logger().warning(f"[{tid}] gateway delete failed: {exc}")
             if client is not None:
