@@ -310,9 +310,9 @@ def _combined_judger(ws: str) -> Judger:
                 "TASK_JUDGER_DIR": root,
                 "RUBRIC_PATH": f"{ws}/rubric.json",
                 "DELIVERABLE_SPEC_PATH": f"{ws}/deliverable_spec.json",
-                "JUDGE_MODEL_BASE_URL": os.environ["JUDGE_MODEL_BASE_URL"],
-                "JUDGE_MODEL_API_KEY": os.environ["JUDGE_MODEL_API_KEY"],
-                "JUDGE_MODEL_NAME": os.environ["JUDGE_MODEL_NAME"],
+                "JUDGE_MODEL_BASE_URL": os.environ.get("JUDGE_MODEL_BASE_URL", "http://s-20260104203038-22bhb.ailab-evalservice.pjh-service.org.cn/v1"),
+                "JUDGE_MODEL_API_KEY": os.environ.get("JUDGE_MODEL_API_KEY", "sk-admin"),
+                "JUDGE_MODEL_NAME": os.environ.get("JUDGE_MODEL_NAME", "interns2-35ba3-base05-20260424a-rl-data260426rc1-56k-badword-mtp4_agenticrl_science_mtp4_0504a_30step_k3_retry3"),
             },
             timeout=1800,
             post=[

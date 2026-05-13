@@ -17,7 +17,7 @@ model = dict(
         ),
         api_key=os.environ.get("RL_LLM_API_KEY", "sk-admin"),
     ),
-    sample_params=dict(temperature=0.7, top_p=1.0, top_k=50),
+    sample_params=dict(temperature=1.0, top_p=1.0),
     timeout=600,
     max_retry=500,
     sleep_interval=5,
@@ -65,6 +65,7 @@ env_agent = dict(
         type="lagent.memory.openclaw_provider.OpenClawMemoryProvider",
         workspace=workspace,
     ),
+    hooks=[dict(type="lagent.hooks.logger.MessageLogger")],
 )
 
 compact_agent = dict(

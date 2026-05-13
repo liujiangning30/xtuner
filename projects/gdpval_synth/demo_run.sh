@@ -13,7 +13,6 @@ work_dir="/mnt/shared-storage-user/llmit/user/liujiangning/projects/crg_rl_proje
 mkdir -p  $work_dir
 
 export XTUNER_DUMP_DIR=$work_dir
-# export XTUNER_SANDBOX_WATCHDOG_STALE_SEC=
 
 python xtuner/v1/ray/environment/rl_task/runner.py \
     --config projects/gdpval_synth/configs/default.py \
