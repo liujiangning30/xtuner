@@ -43,7 +43,7 @@ model = dict(
     model=dict(
         model=os.environ.get(
             "RL_LLM_MODEL",
-            "interns2-35ba3-base05-20260424a-rl-data260428rc0-56k-badword-mtp4-resume800_agenticrl_science_mtp4_0501b_30step",
+            "",
         ),
         base_url=os.environ.get(
             "RL_LLM_BASE_URL",

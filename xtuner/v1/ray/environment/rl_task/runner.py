@@ -104,7 +104,7 @@ class Runner:
                 "llm_api_key": llm_api_key,
             },
             "workspace": self.infer.sandbox.workspace_path,
-            "sandbox_image": self.infer.sandbox.image,
+            "sandbox_image": effective_image,
             # Structured failure metadata populated as run_single proceeds; the
             # fields below end up in ``_mark_failed``'s ``extra_info`` so the
             # install_agent_env classifier and fates.jsonl get the exact stage
@@ -123,7 +123,7 @@ class Runner:
         uid_obs = str(uid.get("observation_id") or "")
         try:
             with span(uid_obs, "run_single_total", task_id=tid) as total_span:
-                get_logger().info(f"[{tid}] acquiring sandbox (image={self.infer.sandbox.image})")
+                get_logger().info(f"[{tid}] acquiring sandbox (image={effective_image})")
                 t0 = time.monotonic()
                 try:
                     with span(uid_obs, "acquire", task_id=tid) as acquire_span:
@@ -141,7 +141,7 @@ class Runner:
                         acquire_span.annotate(
                             sandbox_env_id=env_id,
                             sandbox_url=ctx["sandbox_url"],
-                            sandbox_image=self.infer.sandbox.image,
+                            sandbox_image=effective_image,
                         )
                 except Exception:
                     ctx["failed_stage"] = "acquire"

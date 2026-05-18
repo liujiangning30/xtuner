@@ -1,16 +1,89 @@
-"""Agent config for internclaw.  Paths read from env at daemon-start time."""
+"""Agent config for internclaw (gdpval-synth).
+
+Uses ``FunctionCallAgent`` with a single ``TerminalExecute`` tool, mirroring
+``projects/tb2_rl/agents/interndp/config.py``. The previous ``InternClawAgent``
+setup is not yet feature-complete (skills/long-term-memory/compact pipeline
+still has rough edges), so we drop it here.
+
+Skills are no longer auto-loaded by the agent. Instead we describe each
+available helper script in the system prompt so the policy can invoke it
+through the terminal (e.g. ``python $TASK_WORKSPACE/skills/.../extract_office.py``).
+"""
 
 import os
 
+from lagent.agents.fc_agent import get_tool_prompt
+
+tool_template = """# Tools
+
+You have access to the following functions:
+
+<tools>
+{tools}
+</tools>
+
+If you choose to call a function ONLY reply in the following format with NO suffix:
+
+<tool_call>
+<function=example_function_name>
+<parameter=example_parameter_1>
+value_1
+</parameter>
+<parameter=example_parameter_2>
+This is the value for the second parameter
+that can span
+multiple lines
+</parameter>
+</function>
+</tool_call>
+
+<IMPORTANT>
+Reminder:
+- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags
+- Required parameters MUST be specified
+- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after
+- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls
+</IMPORTANT>"""
+
 workspace = os.environ.get("TASK_WORKSPACE", "/workspace")
+skills_root = f"{workspace}/skills"
+
+# Inlined "skills" guidance — FunctionCallAgent does not load SKILL.md files
+# automatically, so we surface the helpers it can run via the terminal.
+skills_prompt = f"""# Skills (helper scripts available in the workspace)
+
+The following helper scripts are pre-installed under ``{skills_root}``.
+Run them in the persistent tmux pane via the ``execute`` tool — do **not**
+try to import them as Python modules.
+
+## office-file-extractor
+Extract structured text from any office file (PDF / XLSX / XLS / XLSM /
+DOCX / DOC / PPTX / PPT) into a JSON document. In the persistent tmux
+pane, run:
+
+```bash
+python {skills_root}/office-file-extractor/scripts/extract_office.py <file_path> \\
+    --output /tmp/result.json
+```
+
+Then ``cat`` / ``jq`` the output JSON to inspect the content. Schema by
+extension:
+
+- ``.pdf``   -> ``content[].page``, ``content[].text``, ``content[].tables``
+- ``.xlsx`` / ``.xls`` / ``.xlsm`` -> ``metadata.sheet_names``,
+  ``content[].sheet``, ``content[].rows``
+- ``.docx`` / ``.doc`` -> ``metadata.headings``, ``content[]`` items with
+  ``type in {{"heading", "paragraph", "table"}}``
+- ``.pptx`` / ``.ppt`` -> ``content[].slide``, ``content[].shapes``
+
+For large outputs, inspect ``metadata`` first to decide which slice of
+``content`` to read.
+"""
 
 model = dict(
     type="lagent.llms.model.AsyncAPIClient",
     model=dict(
-        model=os.environ.get(
-            "RL_LLM_MODEL",
-            "interns2-35ba3-base05-20260424a-rl-data260426rc1-56k-badword-mtp4_agenticrl_science_mtp4_0504a_30step_k3_retry3",
-        ),
+        model=os.environ.get("RL_LLM_MODEL", "agentic_rl_qwen35a3b_service"),
         base_url=os.environ.get(
             "RL_LLM_BASE_URL",
             "http://s-20260104203038-22bhb.ailab-evalservice.pjh-service.org.cn/v1",
@@ -18,86 +91,56 @@ model = dict(
         api_key=os.environ.get("RL_LLM_API_KEY", "sk-admin"),
     ),
     sample_params=dict(temperature=1.0, top_p=1.0),
-    timeout=600,
-    max_retry=500,
+    timeout=350,
+    max_retry=2,
     sleep_interval=5,
     extra_body=dict(spaces_between_special_tokens=False),
 )
 
 base_actions = [
-    dict(type="lagent.actions.filesystem.ReadFileAction", workspace=workspace),
-    dict(type="lagent.actions.filesystem.WriteFileAction", workspace=workspace),
-    dict(type="lagent.actions.filesystem.EditFileAction", workspace=workspace),
-    dict(type="lagent.actions.shell.ShellAction", working_dir=workspace),
+    dict(type="lagent.actions.tmux_action.TerminalExecute", working_dir=workspace),
 ]
 
-save_memory_action = dict(
-    type="lagent.actions.save_memory.AsyncSaveMemoryAction",
-    workspace=workspace,
-)
-
-CONSOLIDATION_PROMPT = (
-    "You are a memory consolidation agent. Review the conversation "
-    "and call the save_memory tool to persist important information.\n\n"
-    "Extract key facts, decisions, user preferences, and project context. "
-    "Merge with existing long-term memory. For history_entry, write a "
-    "grep-searchable summary starting with [YYYY-MM-DD HH:MM]."
-)
+# Compose system prompt = tool descriptions + inlined skills guide. The agent
+# template field accepts a plain string and prepends it as the system message.
+system_prompt = get_tool_prompt(base_actions, template=tool_template) + "\n\n" + skills_prompt
 
 policy_agent = dict(
-    type="lagent.agents.agent.AsyncAgent",
+    type="lagent.agents.AsyncAgent",
     llm=model,
-    aggregator=dict(
-        type="lagent.agents.aggregator.context.InternClawContextBuilder",
-        workspace=workspace,
-    ),
+    template=system_prompt,
     hooks=[dict(type="lagent.hooks.logger.MessageLogger")],
 )
 
 env_agent = dict(
-    type="lagent.agents.internclaw_agent.AsyncEnvAgent",
-    actions=base_actions + [save_memory_action],
-    skills=dict(
-        type="lagent.skills.skills.SkillsLoader",
-        workspace=workspace,
-    ),
-    long_term_memory=dict(
-        type="lagent.memory.openclaw_provider.OpenClawMemoryProvider",
-        workspace=workspace,
-    ),
+    type="lagent.agents.env_agent.RLEnvAgent",
+    actions=base_actions,
+    max_turn=50,
+    max_tool_response_length=4096,
+    tool_response_truncate_side="left",
+    enable_no_thinking_penalty=False,
     hooks=[dict(type="lagent.hooks.logger.MessageLogger")],
 )
 
-compact_agent = dict(
-    type="lagent.agents.compact_agent.AsyncCompactAgent",
-    name="compact",
-    llm=model,
-    max_context_tokens=65536,
-    threshold_ratio=0.5,
-)
-
-consolidate_agent = dict(
-    type="lagent.agents.internclaw_agent.InternClawAgent",
-    policy_agent=dict(
-        type="lagent.agents.agent.AsyncAgent",
-        name="consolidate_policy",
-        llm=model,
-        template=CONSOLIDATION_PROMPT,
-        hooks=[dict(type="lagent.hooks.logger.MessageLogger")],
-        aggregator=dict(type="lagent.agents.aggregator.compact_aggregator.CompactAggregator"),
-    ),
-    env_agent=dict(
-        type="lagent.agents.internclaw_agent.AsyncEnvAgent",
-        actions=[save_memory_action],
-    ),
-    max_turn=1,
-    finish_condition=None,
-)
-
 agent_config = dict(
-    type="lagent.agents.internclaw_agent.InternClawAgent",
+    type="lagent.agents.fc_agent.FunctionCallAgent",
     policy_agent=policy_agent,
     env_agent=env_agent,
-    compact_agent=compact_agent,
-    consolidate_agent=consolidate_agent,
+    finish_condition="lagent.agents.env_agent.finish_condition_func",
+    initialize_input=False,
+    hooks=[dict(type="lagent.hooks.logger.MessageLogger")],
 )
+
+
+if __name__ == "__main__":
+    import asyncio
+
+    from lagent.utils import create_object
+
+    async def main():
+        agent = create_object(agent_config)
+        res = await agent("list the files in the current directory and tell me which is the largest")
+        print(res)
+
+    asyncio.run(main())
+

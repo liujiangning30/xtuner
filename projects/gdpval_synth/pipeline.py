@@ -89,7 +89,7 @@ DEFAULT_AGENTS: list[AgentSpec] = [
 ]
 
 DEFAULT_SANDBOX = SandboxSpec(
-    image="ubuntu2404-v1", ttl_seconds=1800, workspace_path="/task_dir/home/workspace",
+    image="ubuntu2404-v2", ttl_seconds=11700, workspace_path="/task_dir/home/workspace",
 )
 
 
@@ -320,8 +320,9 @@ def _combined_judger(ws: str) -> Judger:
                 # Capture post-validate workspace (python_test/, rubric.json, ...)
                 # and persist to <XTUNER_DUMP_DIR>/<tid>/validate/ when set.
                 DownloadHook([ws]),
-                PersistPulledHook(subdir="validate", keys=[ws]),
+                # PersistPulledHook(subdir="validate", keys=[ws]),
             ],
+            detach={"daemon_pattern": "lagent.serving.sandbox.daemon"},
         ),
     )
 
@@ -375,15 +376,16 @@ def gdpval_synth_pipeline(
             workspace=ws,
             extras={"WORKSPACE": ws, "GDPVAL_WORKSPACE": ws},
         ),
-        timeout=1800,
+        timeout=7200,
         post=[
             DownloadHook([ws, "/tmp/agent_response.txt"]),
             ReadFileHook("/tmp/message.json", "message"),
             DumpDaemonLogOnFailure(),
             # Mirror ws + agent_response.txt to <XTUNER_DUMP_DIR>/<tid>/infer/
             # (no-op when env var unset).
-            PersistPulledHook(subdir="infer", keys=[ws, "/tmp/agent_response.txt"]),
+            # PersistPulledHook(subdir="infer", keys=[ws, "/tmp/agent_response.txt"]),
         ],
+        detach={"daemon_pattern": "lagent.serving.sandbox.daemon"},
     )
 
     validate = JudgerValidator(

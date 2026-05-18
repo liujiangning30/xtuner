@@ -86,7 +86,7 @@ class RLTB2EvalTokenizeFn(RLTokenizeFn):
             "ability": toml.get("domain", None),
             "data_source": {"tb2-eval": 1.0},
             "extra_info": {
-                "sandbox_spec": {"image": item["image"], "ttl_seconds": 1800, "workspace_path": "/app"},
+                "sandbox_spec": {"image": item["image"], "ttl_seconds": 11700, "workspace_path": "/app"},
                 "task_data": task_data,
                 "task_dir": task_dir.as_posix(),
                 "pipeline": "tb2_eval.pipeline.tb2_eval_pipeline",

@@ -135,7 +135,7 @@ def _rule_grader(ws: str) -> Judger:
                 "TESTS_DIR": PATHS.tests,
                 "WRAPPER_DIR": PATHS.wrappers_bench,
             },
-            timeout=900,
+            timeout=1800,
             post=[ParseJudgerStdout("rule_grader")],
         ),
     )
@@ -219,7 +219,7 @@ def tb2_eval_pipeline(
             workspace=ws,
             extras={"WORKSPACE": ws},
         ),
-        timeout=10800,
+        timeout=7200,
         post=[
             DownloadHook([ws, "/tmp/agent_response.txt"]),
             ReadFileHook("/tmp/message.json", "message"),

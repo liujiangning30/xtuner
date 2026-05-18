@@ -4,12 +4,12 @@ export PYTHONPATH=/mnt/shared-storage-user/llmit/user/liujiangning/projects/inte
 # Judge LLM configuration (for simple_judger)
 export JUDGE_MODEL_BASE_URL="${JUDGE_MODEL_BASE_URL:-http://s-20260104203038-22bhb.ailab-evalservice.pjh-service.org.cn/v1}"
 export JUDGE_MODEL_API_KEY="${JUDGE_MODEL_API_KEY:-sk-admin}"
-export JUDGE_MODEL_NAME="${JUDGE_MODEL_NAME:-interns2-35ba3-base05-20260424a-rl-data260426rc1-56k-badword-mtp4_agenticrl_science_mtp4_0504a_30step_k3_retry3}"
+export JUDGE_MODEL_NAME="${JUDGE_MODEL_NAME:-agentic_rl_qwen35a3b_service}"
 
-export RL_LLM_MODEL="interns2-35ba3-base05-20260424a-rl-data260426rc1-56k-badword-mtp4_agenticrl_science_mtp4_0504a_30step_k3_retry3"
+export RL_LLM_MODEL="agentic_rl_qwen35a3b_service"
 export RL_LLM_BASE_URL="http://s-20260104203038-22bhb.ailab-evalservice.pjh-service.org.cn/v1"
 
-work_dir="/mnt/shared-storage-user/llmit/user/liujiangning/projects/crg_rl_projects/work_dir/gdpval_synth"
+work_dir="/mnt/shared-storage-user/llmit/user/liujiangning/projects/crg_rl_projects/work_dir/gdpval_synth_0513rc8"
 mkdir -p  $work_dir
 
 export XTUNER_DUMP_DIR=$work_dir
