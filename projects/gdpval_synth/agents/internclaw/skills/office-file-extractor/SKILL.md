@@ -25,7 +25,7 @@ which you then read to answer questions or process the data.
 Run the extractor on any supported file:
 
 ```bash
-python $TASK_WORKSPACE/skills/office-file-extractor/scripts/extract_office.py <file_path>
+python $TASK_WORKSPACE/agent/internclaw/skills/office-file-extractor/scripts/extract_office.py <file_path>
 ```
 
 The script prints the output JSON path to stdout. By default it writes
@@ -34,7 +34,7 @@ The script prints the output JSON path to stdout. By default it writes
 To specify a custom output path:
 
 ```bash
-python $TASK_WORKSPACE/skills/office-file-extractor/scripts/extract_office.py <file_path> \
+python $TASK_WORKSPACE/agent/internclaw/skills/office-file-extractor/scripts/extract_office.py <file_path> \
     --output /tmp/result.json
 ```
 

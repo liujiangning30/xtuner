@@ -1,13 +1,14 @@
 """Agent config for internclaw (gdpval-synth).
 
-Uses ``FunctionCallAgent`` with a single ``TerminalExecute`` tool, mirroring
+Uses ``FunctionCallAgent`` with a single ``ShellAction`` tool, mirroring
 ``projects/tb2_rl/agents/interndp/config.py``. The previous ``InternClawAgent``
 setup is not yet feature-complete (skills/long-term-memory/compact pipeline
 still has rough edges), so we drop it here.
 
 Skills are no longer auto-loaded by the agent. Instead we describe each
 available helper script in the system prompt so the policy can invoke it
-through the terminal (e.g. ``python $TASK_WORKSPACE/skills/.../extract_office.py``).
+through the shell (e.g.
+``python $TASK_WORKSPACE/agent/internclaw/skills/.../extract_office.py``).
 """
 
 import os
@@ -46,20 +47,22 @@ Reminder:
 </IMPORTANT>"""
 
 workspace = os.environ.get("TASK_WORKSPACE", "/workspace")
-skills_root = f"{workspace}/skills"
+# Skills live under the chosen agent's template tree (uploaded to
+# ``{workspace}/agent/<agent_name>/skills`` by ``UploadChosenAgent``); we do
+# not duplicate them under ``{workspace}/skills``.
+skills_root = f"{workspace}/agent/internclaw/skills"
 
 # Inlined "skills" guidance — FunctionCallAgent does not load SKILL.md files
 # automatically, so we surface the helpers it can run via the terminal.
 skills_prompt = f"""# Skills (helper scripts available in the workspace)
 
 The following helper scripts are pre-installed under ``{skills_root}``.
-Run them in the persistent tmux pane via the ``execute`` tool — do **not**
-try to import them as Python modules.
+Run them via the ``run`` shell tool — do **not** try to import them as
+Python modules.
 
 ## office-file-extractor
 Extract structured text from any office file (PDF / XLSX / XLS / XLSM /
-DOCX / DOC / PPTX / PPT) into a JSON document. In the persistent tmux
-pane, run:
+DOCX / DOC / PPTX / PPT) into a JSON document. Run:
 
 ```bash
 python {skills_root}/office-file-extractor/scripts/extract_office.py <file_path> \\
@@ -98,7 +101,7 @@ model = dict(
 )
 
 base_actions = [
-    dict(type="lagent.actions.tmux_action.TerminalExecute", working_dir=workspace),
+    dict(type="lagent.actions.shell.ShellAction", working_dir=workspace),
 ]
 
 # Compose system prompt = tool descriptions + inlined skills guide. The agent

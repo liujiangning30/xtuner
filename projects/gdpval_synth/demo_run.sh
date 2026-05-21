@@ -9,10 +9,11 @@ export JUDGE_MODEL_NAME="${JUDGE_MODEL_NAME:-agentic_rl_qwen35a3b_service}"
 export RL_LLM_MODEL="agentic_rl_qwen35a3b_service"
 export RL_LLM_BASE_URL="http://s-20260104203038-22bhb.ailab-evalservice.pjh-service.org.cn/v1"
 
-work_dir="/mnt/shared-storage-user/llmit/user/liujiangning/projects/crg_rl_projects/work_dir/gdpval_synth_0513rc8"
+work_dir="/mnt/shared-storage-user/llmit/user/liujiangning/projects/xtuner/work_dir/gdpval_synth_0513rc1"
 mkdir -p  $work_dir
 
 export XTUNER_DUMP_DIR=$work_dir
+export SANDBOX_PROVIDER_KEY="lkk-as8dHd2Q"
 
 python xtuner/v1/ray/environment/rl_task/runner.py \
     --config projects/gdpval_synth/configs/default.py \

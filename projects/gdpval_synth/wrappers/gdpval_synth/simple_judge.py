@@ -426,6 +426,7 @@ def _llm_call_sync(
 ) -> str:
     """Synchronous LLM call using urllib.request (no extra dependencies)."""
     url = f"{base_url}/chat/completions"
+    print(f"judger model url: {url}")
     payload = json.dumps({
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
@@ -441,7 +442,7 @@ def _llm_call_sync(
             "Authorization": f"Bearer {api_key}",
         },
     )
-    with urllib.request.urlopen(req, timeout=120) as resp:
+    with urllib.request.urlopen(req, timeout=600) as resp:
         data = json.loads(resp.read().decode("utf-8"))
 
     return (data["choices"][0]["message"]["content"] or "").strip()

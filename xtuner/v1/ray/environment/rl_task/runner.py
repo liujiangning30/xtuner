@@ -91,7 +91,9 @@ class Runner:
         Returns an RLDataFlowItem-shaped dict.
         """
         # Per-task image override: prefer explicit arg > data.docker_image > spec default.
-        effective_image = sandbox_image or getattr(data, "docker_image", None) or self.infer.sandbox.image
+        effective_image = sandbox_image or getattr(data, "docker_image", None)
+        if effective_image:
+            self.infer.sandbox.image = effective_image
 
         ctx: dict[str, Any] = {
             "task_root": task_root,
@@ -104,7 +106,7 @@ class Runner:
                 "llm_api_key": llm_api_key,
             },
             "workspace": self.infer.sandbox.workspace_path,
-            "sandbox_image": effective_image,
+            "sandbox_image": self.infer.sandbox.image,
             # Structured failure metadata populated as run_single proceeds; the
             # fields below end up in ``_mark_failed``'s ``extra_info`` so the
             # install_agent_env classifier and fates.jsonl get the exact stage
@@ -123,7 +125,7 @@ class Runner:
         uid_obs = str(uid.get("observation_id") or "")
         try:
             with span(uid_obs, "run_single_total", task_id=tid) as total_span:
-                get_logger().info(f"[{tid}] acquiring sandbox (image={effective_image})")
+                get_logger().info(f"[{tid}] acquiring sandbox (image={self.infer.sandbox.image})")
                 t0 = time.monotonic()
                 try:
                     with span(uid_obs, "acquire", task_id=tid) as acquire_span:
@@ -141,7 +143,7 @@ class Runner:
                         acquire_span.annotate(
                             sandbox_env_id=env_id,
                             sandbox_url=ctx["sandbox_url"],
-                            sandbox_image=effective_image,
+                            sandbox_image=self.infer.sandbox.image,
                         )
                 except Exception:
                     ctx["failed_stage"] = "acquire"
@@ -341,10 +343,10 @@ _ACQUIRE_MAX_ATTEMPTS = 3
 # longer.  With async waits this budget is cheap (no thread tied up), so
 # stay generous to avoid spurious "unhealthy" → delete → recreate churn.
 _HEALTH_MAX_WAIT_SEC = 600
-_HEALTH_POLL_INTERVAL_SEC = 2
+_HEALTH_POLL_INTERVAL_SEC = 60
 
 
-async def _acquire_ready_sandbox(provider: Any, spec: Any, *, image_override: str | None = None) -> tuple[Any, str]:
+async def _acquire_ready_sandbox(provider: Any, spec: Any) -> tuple[Any, str]:
     """Create a sandbox + wait for /health to respond before returning.
 
     Retries on create-fail or /health-never-becomes-ok (up to
@@ -355,21 +357,15 @@ async def _acquire_ready_sandbox(provider: Any, spec: Any, *, image_override: st
         provider (Any): Async sandbox provider exposing ``create`` /
             ``delete``.
         spec (Any): Sandbox spec with ``image`` and ``ttl_seconds``.
-        image_override (str | None): If set, use this image instead of
-            ``spec.image``.
 
     Returns:
         tuple[Any, str]: Client and env_id of a healthy sandbox.
     """
 
-    image_tag = image_override or spec.image
     last_err: Exception | None = None
     for attempt in range(1, _ACQUIRE_MAX_ATTEMPTS + 1):
         try:
-            client, env_id = await provider.create(
-                image_tag=image_tag,
-                ttl_seconds=spec.ttl_seconds,
-            )
+            client, env_id = await provider.create(image_tag=spec.image, ttl_seconds=spec.ttl_seconds, key=spec.key)
         except Exception as exc:
             last_err = exc
             get_logger().warning(f"provider.create attempt {attempt} failed: {exc}")

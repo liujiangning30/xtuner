@@ -11,7 +11,7 @@ from tqdm.auto import tqdm
 from typing_extensions import Annotated
 
 from transformers import AutoTokenizer, PreTrainedTokenizer, PreTrainedTokenizerFast
-from xtuner.v1.data_proto.rl_data import RLDataFlowItem, RLDatasetItem, RLUIDItem, SampleParams
+from xtuner.v1.data_proto.rl_data import RLDataFlowItem, RLDatasetItem, RLJudgerResponseItem, RLUIDItem, SampleParams
 from xtuner.v1.datasets import build_dataloader, build_datasets
 from xtuner.v1.datasets.config import DataloaderConfig, DatasetConfigList
 from xtuner.v1.ray.environment import BaseEnvironment
@@ -187,9 +187,12 @@ class RawEvaluator:
     async def eval_worker_task(self, sample: RLDataFlowItem):
         """A single worker task to evaluate one sample.
 
-        This task calls the environment controller to run the model on a
-        sample. If it fails, it returns the sample with an incremented
-        retry count.
+        Successful samples are appended with the env-supplied judger reward.
+        On failure (env exception or empty rollout) the sample is still
+        appended, but with a synthetic ``reward={"score": -1}`` so that
+        ``compute_metric`` (which assumes ``sample.env.judger.reward['score']``
+        always exists) works unchanged and the outer loop's
+        ``len(return_list) < eval_batch_size`` exit condition advances.
 
         Args:
             sample (RLDataFlowItem): The data item to evaluate.
@@ -200,9 +203,22 @@ class RawEvaluator:
         """
         # Force disable return_routed_experts for evaluator to reduce overhead
         extra_params = {"disable_routed_experts": True}
-        group_sample = await self.env_controller.run.remote(
-            [sample], sample_params=self.sample_params, extra_params=extra_params
-        )  # type: ignore[attr-defined]
+        try:
+            group_sample = await self.env_controller.run.remote(
+                [sample], sample_params=self.sample_params, extra_params=extra_params
+            )
+        except Exception as e:
+            self.logger.warning(
+                f"[eval_worker_task] env run failed: {type(e).__name__}: {e}; counting as failed sample"
+            )
+            sample.env.judger = RLJudgerResponseItem(uid=sample.uid.observation_id, reward={"score": -1})
+            self.return_list.append(sample)
+            return
+        if not group_sample:
+            self.logger.warning("[eval_worker_task] env returned empty group_sample; counting as failed sample")
+            sample.env.judger = RLJudgerResponseItem(uid=sample.uid.observation_id, reward={"score": -1})
+            self.return_list.append(sample)
+            return
         self.return_list.append(group_sample[0])
 
     async def concurrent_eval_task_runner(self):

@@ -31,9 +31,9 @@ logger = get_logger()
 
 DATA_SOURCE = "gdpval-synth"
 PIPELINE_PATH = "gdpval_synth.pipeline.gdpval_synth_pipeline"
-DEFAULT_SANDBOX_IMAGE = "ubuntu2404-v2"
+DEFAULT_SANDBOX_IMAGE = "ubuntu2404-v3"
 DEFAULT_SANDBOX_WORKSPACE = "/task_dir/home/workspace"
-DEFAULT_SANDBOX_TTL = 1800
+DEFAULT_SANDBOX_TTL = 11700
 
 
 class RLGdpvalSynthTokenizeFn(RLTokenizeFn):

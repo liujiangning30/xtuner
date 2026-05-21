@@ -539,6 +539,121 @@ def _extract_tar_dir(blob: bytes, dest: Path, remote_path: str, tid: str) -> Non
     get_logger().info(f"[{tid}] dumped dir {remote_path} -> {dest}")
 
 
+class PersistJudgerStdoutHook(Hook):
+    """Post-hook: dump the judger stage's ``stdout`` / ``stderr`` /
+    ``return_code`` to local disk.
+
+    Pairs with :class:`ParseJudgerStdout` — ``ParseJudgerStdout`` only
+    parses the JSON payload from stdout into ``ctx["judger_result"]``;
+    when parsing fails (judger crashed, JSON malformed, dependency
+    install errored, etc.) the raw output is the only signal a human
+    has.  This hook persists it whether the stage succeeded or not.
+
+    Reads from ``ctx["result"]`` (set by ``SandboxStage`` after the
+    entry runs) — purely client-side, so it survives even when the
+    sandbox dies before companion ``DownloadHook``s could pull artifact
+    files.
+
+    Output layout (mirrors :class:`PersistPulledHook`)::
+
+        <root>/<task_id>/<subdir>/
+            <judger>.stdout.log
+            <judger>.stderr.log
+            <judger>.rc.log
+
+    Root resolution uses the same precedence as :class:`PersistPulledHook`
+    (constructor ``root=`` arg → ``ctx["runtime"]["dump_dir"]`` →
+    ``XTUNER_DUMP_DIR``); when none resolve, the hook is a no-op.
+
+    Args:
+        judger_name (str): Used as the filename prefix.
+        subdir (str): Sub-path under ``<root>/<task_id>/`` — keep it in
+            sync with the paired ``PersistPulledHook(subdir=...)`` so
+            both dumps land together (typically ``"validate"``).
+        only_on_failure (bool): When ``True`` (default ``False``) skip
+            dumping if the stage finished with ``return_code == 0``
+            *and* ``ctx["judger_result"]`` has no ``error``.  Useful to
+            cut log volume on the happy path.
+        root (str | Path | None): Override the root dir (mostly for
+            tests).
+    """
+
+    name = "persist_judger_stdout"
+
+    def __init__(
+        self,
+        judger_name: str,
+        *,
+        subdir: str,
+        only_on_failure: bool = False,
+        root: str | Path | None = None,
+    ) -> None:
+        self.judger_name = judger_name
+        self.subdir = subdir
+        self.only_on_failure = only_on_failure
+        self._root_override = Path(root) if root is not None else None
+
+    async def __call__(self, client: Any, ctx: dict[str, Any]) -> None:
+        result = ctx.get("result")
+        if result is None:
+            return
+
+        if self.only_on_failure and self._stage_succeeded(result, ctx):
+            return
+
+        root = self._resolve_root(ctx)
+        if root is None:
+            return
+
+        try:
+            tid = ctx["data"].id
+        except (KeyError, AttributeError):
+            return
+        out = root / tid / self.subdir
+        out.mkdir(parents=True, exist_ok=True)
+
+        prefix = self.judger_name
+        stdout = getattr(result, "stdout", "") or ""
+        stderr = getattr(result, "stderr", "") or ""
+        rc = getattr(result, "return_code", 0)
+        error = getattr(result, "error", None)
+
+        try:
+            (out / f"{prefix}.stdout.log").write_text(stdout, encoding="utf-8")
+            (out / f"{prefix}.stderr.log").write_text(stderr, encoding="utf-8")
+            rc_line = f"return_code={rc}\n"
+            if error:
+                rc_line += f"error={error}\n"
+            (out / f"{prefix}.rc.log").write_text(rc_line, encoding="utf-8")
+        except OSError as exc:
+            get_logger().warning(f"[{tid}] persist judger stdout failed: {exc}")
+            return
+
+        get_logger().info(f"[{tid}] dumped judger {prefix} stdout/stderr -> {out}")
+
+    @staticmethod
+    def _stage_succeeded(result: Any, ctx: dict[str, Any]) -> bool:
+        rc = getattr(result, "return_code", 0)
+        if rc != 0:
+            return False
+        judger_result = ctx.get("judger_result")
+        # JudgerResult is a pydantic model with an optional ``error`` field.
+        if judger_result is not None and getattr(judger_result, "error", None):
+            return False
+        return True
+
+    def _resolve_root(self, ctx: dict[str, Any]) -> Path | None:
+        if self._root_override is not None:
+            return self._root_override
+        runtime_root = (ctx.get("runtime") or {}).get("dump_dir")
+        if runtime_root:
+            return Path(runtime_root)
+        env_root = os.environ.get("XTUNER_DUMP_DIR")
+        if env_root:
+            return Path(env_root)
+        return None
+
+
 # ─────────────────────────────────────────────────────────────────
 # Internals
 # ─────────────────────────────────────────────────────────────────
@@ -553,7 +668,11 @@ def _parse_stage_stdout(name: str, result: StageResult) -> JudgerResult:
         )
     stdout = result.stdout.strip()
     if not stdout:
-        return JudgerResult(judger_name=name, total=0.0, error="empty stdout")
+        return JudgerResult(
+            judger_name=name,
+            total=0.0,
+            error=f"empty stdout; stderr_tail={result.stderr[-500:]}",
+        )
 
     json_line = stdout
     for line in reversed(stdout.splitlines()):
@@ -565,7 +684,11 @@ def _parse_stage_stdout(name: str, result: StageResult) -> JudgerResult:
     try:
         payload = json.loads(json_line)
     except json.JSONDecodeError as exc:
-        return JudgerResult(judger_name=name, total=0.0, error=f"json decode: {exc}")
+        return JudgerResult(
+            judger_name=name,
+            total=0.0,
+            error=f"json decode: {exc}; stderr_tail={result.stderr[-500:]}",
+        )
 
     if isinstance(payload, dict) and "total" in payload:
         payload.setdefault("judger_name", name)

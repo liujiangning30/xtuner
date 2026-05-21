@@ -19,6 +19,7 @@ from xtuner.v1.ray.environment.rl_task.hooks import (
     DumpDaemonLogOnFailure,
     InstallLagent,
     ParseJudgerStdout,
+    PersistJudgerStdoutHook,
     PersistPulledHook,
     PickAgent,
     RunAgentInstallDeps,
@@ -89,7 +90,7 @@ DEFAULT_AGENTS: list[AgentSpec] = [
 ]
 
 DEFAULT_SANDBOX = SandboxSpec(
-    image="ubuntu2404-v2", ttl_seconds=11700, workspace_path="/task_dir/home/workspace",
+    image="ubuntu2404-v3", ttl_seconds=11700, key=os.getenv('SANDBOX_PROVIDER_KEY'), workspace_path="/task_dir/home/workspace",
 )
 
 
@@ -312,17 +313,21 @@ def _combined_judger(ws: str) -> Judger:
                 "DELIVERABLE_SPEC_PATH": f"{ws}/deliverable_spec.json",
                 "JUDGE_MODEL_BASE_URL": os.environ.get("JUDGE_MODEL_BASE_URL", "http://s-20260104203038-22bhb.ailab-evalservice.pjh-service.org.cn/v1"),
                 "JUDGE_MODEL_API_KEY": os.environ.get("JUDGE_MODEL_API_KEY", "sk-admin"),
-                "JUDGE_MODEL_NAME": os.environ.get("JUDGE_MODEL_NAME", "interns2-35ba3-base05-20260424a-rl-data260426rc1-56k-badword-mtp4_agenticrl_science_mtp4_0504a_30step_k3_retry3"),
+                "JUDGE_MODEL_NAME": os.environ.get("JUDGE_MODEL_NAME", "agentic_rl_qwen35a3b_service"),
             },
             timeout=1800,
             post=[
                 ParseJudgerStdout("combined_judger"),
-                # Capture post-validate workspace (python_test/, rubric.json, ...)
-                # and persist to <XTUNER_DUMP_DIR>/<tid>/validate/ when set.
+                # Always persist judger stdout/stderr/rc to disk — pure
+                # client-side, survives sandbox death so failure traces
+                # never get lost when the JSON payload is unparseable.
+                PersistJudgerStdoutHook("combined_judger", subdir="validate"),
+                # Capture post-validate workspace (python_test/, rubric.json,
+                # _judger_logs/, ...) and persist to
+                # <XTUNER_DUMP_DIR>/<tid>/validate/ when set.
                 DownloadHook([ws]),
-                # PersistPulledHook(subdir="validate", keys=[ws]),
-            ],
-            detach={"daemon_pattern": "lagent.serving.sandbox.daemon"},
+                PersistPulledHook(subdir="validate", keys=[ws]),
+            ]
         ),
     )
 
@@ -383,7 +388,7 @@ def gdpval_synth_pipeline(
             DumpDaemonLogOnFailure(),
             # Mirror ws + agent_response.txt to <XTUNER_DUMP_DIR>/<tid>/infer/
             # (no-op when env var unset).
-            # PersistPulledHook(subdir="infer", keys=[ws, "/tmp/agent_response.txt"]),
+            PersistPulledHook(subdir="infer", keys=[ws, "/tmp/agent_response.txt"]),
         ],
         detach={"daemon_pattern": "lagent.serving.sandbox.daemon"},
     )
