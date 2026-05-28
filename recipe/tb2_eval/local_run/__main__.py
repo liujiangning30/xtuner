@@ -167,4 +167,10 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    os.environ["RL_LLM_MODEL"] = "agentic_rl_qwen35a3b_service"
+    os.environ["RL_LLM_BASE_URL"] = "http://s-20260104203038-22bhb.ailab-evalservice.pjh-service.org.cn/v1"
+    os.environ["RL_LLM_API_KEY"] = "sk-admin"
+    os.environ["LAGENT_SRC_DIR"] = "/mnt/shared-storage-user/llmit/user/liujiangning/projects/lagent"
+    os.environ["HF_CHECKPOINT"] = "/mnt/shared-storage-gpfs2/gpfs2-shared-public/huggingface/hub/models--Qwen--Qwen3.5-35B-A3B/snapshots/ec2d4ece1ffb563322cbee9a48fe0e3fcbce0307"
+    os.environ["WORK_DIR"] = "/mnt/shared-storage-user/llmit/user/liujiangning/projects/xtuner/work_dir/tb2_eval_0527rc1"
     sys.exit(main())

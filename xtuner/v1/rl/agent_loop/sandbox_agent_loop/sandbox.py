@@ -609,16 +609,22 @@ class DetachedShellEntry:
         rc_file = shlex.quote(entry.rc_file)
         stdout_file = shlex.quote(entry.stdout_file)
         stderr_file = shlex.quote(entry.stderr_file)
-        wrapped = (
+        exports = "; ".join(f"export {key}={shlex.quote(str(value))}" for key, value in env.items())
+        prefix = f"{exports}; " if exports else ""
+        script = (
+            prefix
             f"rm -f {pid_file} {rc_file} {stdout_file} {stderr_file}; "
             f"echo $$ > {pid_file}; "
             f"({self.cmd}) > {stdout_file} 2> {stderr_file}; "
-            f"echo $? > {rc_file}"
+            f"rc=$?; echo $rc > {rc_file}; exit $rc"
         )
+        # Some sandbox backends implement detached execution without going
+        # through a shell.  Keep the capture protocol inside an explicit bash
+        # boundary so redirection, grouping, and $$ behave consistently.
+        wrapped = f"bash -lc {shlex.quote(script)}"
         await exec_in(
             client,
             wrapped,
-            env=env,
             timeout_sec=self.handshake_timeout_sec,
             raise_on_error=True,
             detach=True,
